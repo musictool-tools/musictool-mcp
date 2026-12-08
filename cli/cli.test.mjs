@@ -7,11 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const bin = fileURLToPath(new URL("./musictool.mjs", import.meta.url));
+const nodeBin = process.versions.bun ? "node" : process.execPath;
 
 test("login accepts a key on stdin, stores it privately, and returns JSON", async () => {
   const home = await mkdtemp(join(tmpdir(), "musictool-test-"));
   try {
-    const child = spawn(process.execPath, [bin, "login", "--json"], {
+    const child = spawn(nodeBin, [bin, "login", "--json"], {
       env: { ...process.env, HOME: home, USERPROFILE: home, MUSICTOOL_API_KEY: "" },
     });
     let stdout = "";
@@ -39,7 +40,7 @@ test("login accepts a key on stdin, stores it privately, and returns JSON", asyn
 async function invoke(args, mock, env = {}, cwd) {
   const setup = `import assert from "node:assert/strict"; globalThis.fetch = async (...args) => (${mock})(...args);`;
   const child = spawn(
-    process.execPath,
+    nodeBin,
     ["--import", "data:text/javascript," + encodeURIComponent(setup), bin, ...args],
     {
       cwd,
