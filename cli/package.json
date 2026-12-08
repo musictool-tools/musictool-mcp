@@ -1,6 +1,6 @@
 {
   "name": "@musictool/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MUSICTOOL CLI for music generation, lyrics, and audio processing",
   "homepage": "https://musictool.tools/mcp",
   "license": "MIT",
