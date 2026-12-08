@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, openAsBlob } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -13,7 +15,213 @@ import { parseFile } from "music-metadata";
 
 const configPath = () => join(homedir(), ".musictool", "config.json");
 
-async function login() {
+async function saveApiKey(apiKey) {
+  await mkdir(join(homedir(), ".musictool"), { recursive: true, mode: 0o700 });
+  const temporary = configPath() + "." + randomUUID();
+  try {
+    await writeFile(temporary, JSON.stringify({ apiKey }) + "\n", { mode: 0o600, flag: "wx" });
+    await rename(temporary, configPath());
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+function openExternal(url) {
+  if (process.env.MUSICTOOL_NO_BROWSER === "1") return;
+  const [cmd, args] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", url]]
+        : ["xdg-open", [url]];
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // Ignore browser launch failures; the URL is printed on stderr.
+  }
+}
+
+function renderLoginPage(state) {
+  return `<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Connect MUSICTOOL</title>
+<style>
+  :root{--bg:#0a0a0a;--card:#111111;--raised:#171717;--border:#262626;--fg:#ededed;--dim:#b2b2b2;--muted:#949494;--primary:#00ff88;--primary-fg:#0a0a0a;--err:#ff5c5c}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;background:radial-gradient(640px 320px at 50% 0%,rgba(0,255,136,.12),transparent 70%),radial-gradient(rgba(237,237,237,.08) 1px,transparent 1px) 0 0/22px 22px,var(--bg);color:var(--fg);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  .card{width:100%;max-width:440px;background:rgba(17,17,17,.94);border:1px solid var(--border);border-radius:18px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.04);backdrop-filter:blur(12px)}
+  .badge{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;border:1px solid rgba(0,255,136,.28);background:rgba(0,255,136,.08);color:var(--primary);font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase}
+  .dot{width:6px;height:6px;border-radius:999px;background:var(--primary);box-shadow:0 0 10px var(--primary)}
+  h1{margin:14px 0 6px;font-size:22px;font-weight:700;letter-spacing:-.025em}
+  p.sub{margin:0 0 22px;color:var(--dim);font-size:13px}
+  .step{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--raised);margin-bottom:18px}
+  .step-text{font-size:13px;color:var(--dim)}
+  .step-text strong{color:var(--fg);font-weight:600;display:block;margin-bottom:2px}
+  a.link-btn{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--fg);text-decoration:none;font-size:12px;font-weight:600;transition:border-color .15s,background-color .15s}
+  a.link-btn:hover{border-color:rgba(0,255,136,.45);background:#1b1b1b}
+  label{display:block;font-size:12px;font-weight:600;color:var(--dim);margin-bottom:7px}
+  .field{position:relative;display:flex;align-items:center}
+  input{width:100%;height:42px;padding:0 64px 0 13px;border-radius:11px;border:1px solid var(--border);background:#0c0c0c;color:var(--fg);font:13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;outline:none;transition:border-color .15s,box-shadow .15s}
+  input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(0,255,136,.15)}
+  .toggle{position:absolute;right:8px;height:28px;padding:0 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);font-size:11px;font-weight:600;cursor:pointer}
+  .toggle:hover{color:var(--fg);background:var(--raised)}
+  button.primary{margin-top:14px;width:100%;height:42px;border:0;border-radius:11px;background:var(--primary);color:var(--primary-fg);font-size:13px;font-weight:700;cursor:pointer;transition:filter .15s,transform .15s}
+  button.primary:hover:not(:disabled){filter:brightness(1.06)}
+  button.primary:active:not(:disabled){transform:scale(.98)}
+  button.primary:disabled{opacity:.55;cursor:not-allowed}
+  .msg{margin-top:12px;min-height:18px;font-size:12px;color:var(--err)}
+  .foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
+  .ok{display:none;text-align:center;padding:10px 0 4px}
+  .ok-icon{width:46px;height:46px;margin:0 auto 14px;border-radius:999px;background:rgba(0,255,136,.12);border:1px solid rgba(0,255,136,.35);display:grid;place-items:center;color:var(--primary);font-size:22px}
+  .ok h2{margin:0 0 6px;font-size:19px}
+  .ok p{margin:0;color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+  <main class="card">
+    <div id="form-view">
+      <span class="badge"><span class="dot"></span>MUSICTOOL Local Auth</span>
+      <h1>Connect your API key</h1>
+      <p class="sub">Saved locally to <code>~/.musictool/config.json</code> (0600). Never sent to chat or project files.</p>
+      <div class="step">
+        <div class="step-text"><strong>Need an API key?</strong>Create or copy one from your MUSICTOOL dashboard.</div>
+        <a class="link-btn" href="https://musictool.tools/mcp" target="_blank" rel="noopener noreferrer">Open /mcp ↗</a>
+      </div>
+      <form id="f" autocomplete="off">
+        <label for="k">MUSICTOOL API Key</label>
+        <div class="field">
+          <input id="k" type="password" placeholder="mt_live_..." spellcheck="false" autocomplete="off" required autofocus />
+          <button type="button" class="toggle" id="t">Show</button>
+        </div>
+        <button type="submit" class="primary" id="b">Verify &amp; Save Key</button>
+        <div class="msg" id="m" role="alert"></div>
+      </form>
+      <div class="foot">Running locally on 127.0.0.1 · Closes automatically once verified.</div>
+    </div>
+    <div id="ok-view" class="ok">
+      <div class="ok-icon">✓</div>
+      <h2>Connected to MUSICTOOL</h2>
+      <p id="ok-meta">Your API key is verified and saved locally. You can close this tab.</p>
+    </div>
+  </main>
+<script>
+const STATE=${JSON.stringify(state)};
+const f=document.getElementById("f"),k=document.getElementById("k"),b=document.getElementById("b"),m=document.getElementById("m"),t=document.getElementById("t");
+t.onclick=()=>{const p=k.type==="password";k.type=p?"text":"password";t.textContent=p?"Hide":"Show";};
+f.onsubmit=async(e)=>{
+  e.preventDefault();m.textContent="";const apiKey=k.value.trim();
+  if(!apiKey||/\\s/.test(apiKey)){m.textContent="Enter a valid API key with no spaces.";return;}
+  b.disabled=true;b.textContent="Verifying…";
+  try{
+    const r=await fetch("/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:STATE,apiKey})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){m.textContent=d.error||"Verification failed.";b.disabled=false;b.textContent="Verify & Save Key";return;}
+    document.getElementById("form-view").style.display="none";
+    if(typeof d.balance==="number"){document.getElementById("ok-meta").textContent="Verified ("+d.balance+" credits available). You can close this tab.";}
+    document.getElementById("ok-view").style.display="block";
+  }catch{m.textContent="Could not reach the local CLI server.";b.disabled=false;b.textContent="Verify & Save Key";}
+};
+</script>
+</body>
+</html>`;
+}
+
+async function loginWithBrowser() {
+  const state = randomUUID();
+  const headers = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy":
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+    "X-Frame-Options": "DENY",
+  };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      server.close();
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const server = createServer(async (req, res) => {
+      try {
+        const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (req.method === "GET" && reqUrl.pathname === "/") {
+          if (reqUrl.searchParams.get("state") !== state) {
+            res.writeHead(403, { ...headers, "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Invalid authorization session.");
+            return;
+          }
+          res.writeHead(200, { ...headers, "Content-Type": "text/html; charset=utf-8" });
+          res.end(renderLoginPage(state));
+          return;
+        }
+        if (req.method === "POST" && reqUrl.pathname === "/save") {
+          let raw = "";
+          for await (const chunk of req) {
+            raw += chunk;
+            if (raw.length > 8192) {
+              res.writeHead(413, { ...headers, "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: "Payload too large." }));
+              return;
+            }
+          }
+          const body = JSON.parse(raw || "{}");
+          if (body?.state !== state) {
+            res.writeHead(403, { ...headers, "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Invalid session state." }));
+            return;
+          }
+          const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+          if (!apiKey || /\s/.test(apiKey)) {
+            res.writeHead(400, { ...headers, "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({ error: "Enter a valid API key from https://musictool.tools/mcp." }),
+            );
+            return;
+          }
+          let credits;
+          try {
+            credits = await client(apiKey)("/credits");
+          } catch (error) {
+            res.writeHead(400, { ...headers, "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: error.message || "API key verification failed." }));
+            return;
+          }
+          await saveApiKey(apiKey);
+          res.writeHead(200, { ...headers, "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, balance: credits?.balance }));
+          setTimeout(() => finish(null, { configured: true }), 50);
+          return;
+        }
+        res.writeHead(404, { ...headers, "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Not found");
+      } catch {
+        res.writeHead(400, { ...headers, "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid request." }));
+      }
+    });
+    const timer = setTimeout(() => {
+      finish(new CliError("timeout", "Browser login timed out after 5 minutes."));
+    }, 300_000);
+    server.on("error", (err) => finish(err));
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const url = `http://127.0.0.1:${address.port}/?state=${state}`;
+      process.stderr.write(`Open ${url} to save your MUSICTOOL API key.\n`);
+      openExternal(url);
+    });
+  });
+}
+
+async function login(options = {}) {
+  if (options.browser) return loginWithBrowser();
   let apiKey = process.env.MUSICTOOL_API_KEY?.trim();
   if (!apiKey) {
     if (process.stdin.isTTY) process.stderr.write("MUSICTOOL API key (input hidden): ");
@@ -38,14 +246,7 @@ async function login() {
   }
   if (!apiKey || /\s/.test(apiKey))
     throw new Error("Enter a valid API key from https://musictool.tools/mcp.");
-  await mkdir(join(homedir(), ".musictool"), { recursive: true, mode: 0o700 });
-  const temporary = configPath() + "." + randomUUID();
-  try {
-    await writeFile(temporary, JSON.stringify({ apiKey }) + "\n", { mode: 0o600, flag: "wx" });
-    await rename(temporary, configPath());
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  await saveApiKey(apiKey);
   return { configured: true };
 }
 
@@ -54,7 +255,7 @@ const setup =
   "Configure an API key from https://musictool.tools/mcp with musictool login or MUSICTOOL_API_KEY.";
 const help = `Usage: musictool <command> [options]
 
-  login
+  login [--browser]
   credits
   generate <prompt> [--model MODEL] [--instrumental]
   extend <song-id> [--continue-at SECONDS] [--lyrics TEXT] [--style TEXT] [--title TEXT]
@@ -124,7 +325,7 @@ function client(apiKey) {
 }
 
 const commands = {
-  login: [0, 0, []],
+  login: [0, 0, ["browser"]],
   credits: [0, 0, []],
   generate: [1, 1, ["model", "instrumental"]],
   extend: [1, 1, ["continue-at", "lyrics", "style", "title"]],
@@ -167,7 +368,7 @@ function parse(args) {
     : flags;
   const options = { ...global };
   for (const name of names) {
-    options[name] = ["wait", "instrumental"].includes(name)
+    options[name] = ["wait", "instrumental", "browser"].includes(name)
       ? { type: "boolean" }
       : { type: "string" };
   }
@@ -194,7 +395,7 @@ async function main() {
   if (command === "help") return console.log(help);
   const result =
     command === "login"
-      ? await login()
+      ? await login(values)
       : await run(command, values, positionals, client(await configuredKey()));
   if (values.json) console.log(JSON.stringify(result));
   else if (command === "login") console.log("API key saved.");

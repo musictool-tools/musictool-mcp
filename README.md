@@ -22,7 +22,7 @@ Requires Node.js 22 or newer.
 
 ```sh
 npm install -g @musictool/cli
-musictool login
+musictool login --browser
 musictool credits --json
 musictool generate "Warm instrumental jazz" --instrumental --wait -o ./results
 musictool song extend SONG_ID --continue-at 45 --wait
@@ -35,7 +35,7 @@ musictool job song JOB_ID --wait
 musictool download SONG_ID -o ./song.mp3
 ```
 
-Run without installation using `npx --package @musictool/cli musictool --help`. The CLI reads `MUSICTOOL_API_KEY` first and otherwise uses `~/.musictool/config.json` from `musictool login`. Enter the key at the hidden prompt on your own terminal.
+Run without installation using `npx --package @musictool/cli musictool --help`. The CLI reads `MUSICTOOL_API_KEY` first and otherwise uses `~/.musictool/config.json` from `musictool login --browser` (local browser page) or `musictool login` (hidden terminal prompt).
 
 Use `--json` for results on stdout and errors on stderr. Paid submissions return a job ID and request ID. Use `--wait` to poll, `-o` or `--out` to wait and download audio, and `job` to resume polling. Use a directory for stems or multiple song outputs. Use `--request-id UUID` with identical inputs to retry a submission. The job commands accept `song`, `lyrics`, `stems`, and `vocal-cleanup` as job kinds.
 

@@ -353,3 +353,81 @@ test("job resumes cleanup downloads and reports failed jobs", async () => {
   assert.equal(JSON.parse(failed.stderr).error, "job_failed");
   assert.equal(JSON.parse(failed.stderr).jobId, "stem-2");
 });
+
+test("login --browser serves a local auth page, validates the key, and stores it privately", async () => {
+  const home = await mkdtemp(join(tmpdir(), "musictool-test-"));
+  try {
+    const setup = `globalThis.fetch = async (url, options) => {
+      if (url === "https://musictool.tools/api/v1/credits" && options.headers.Authorization === "Bearer mt_live_browser") {
+        return Response.json({ balance: 120 });
+      }
+      return Response.json({ error: "unauthorized", message: "Invalid key" }, { status: 401 });
+    };`;
+    const child = spawn(
+      nodeBin,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(setup),
+        bin,
+        "login",
+        "--browser",
+        "--json",
+      ],
+      {
+        env: {
+          ...process.env,
+          HOME: home,
+          USERPROFILE: home,
+          MUSICTOOL_API_KEY: "",
+          MUSICTOOL_NO_BROWSER: "1",
+        },
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    const url = await new Promise((resolve, reject) => {
+      child.stderr.setEncoding("utf8").on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/http:\/\/127\.0\.0\.1:\d+\/\?state=[a-f0-9-]+/i);
+        if (match) resolve(match[0]);
+      });
+      child.once("close", (code) => reject(new Error(`Exited early (${code}): ${stderr}`)));
+    });
+    const parsed = new URL(url);
+    const state = parsed.searchParams.get("state");
+    const page = await fetch(url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Connect your API key/);
+
+    const badState = await fetch(`${parsed.origin}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: "wrong", apiKey: "mt_live_browser" }),
+    });
+    assert.equal(badState.status, 403);
+
+    const badKey = await fetch(`${parsed.origin}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state, apiKey: "mt_live_bad" }),
+    });
+    assert.equal(badKey.status, 400);
+
+    const saved = await fetch(`${parsed.origin}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state, apiKey: "mt_live_browser" }),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await saved.json(), { ok: true, balance: 120 });
+
+    assert.equal(await new Promise((resolve) => child.once("close", resolve)), 0);
+    assert.deepEqual(JSON.parse(stdout), { configured: true });
+    const config = join(home, ".musictool", "config.json");
+    assert.deepEqual(JSON.parse(await readFile(config, "utf8")), { apiKey: "mt_live_browser" });
+    if (process.platform !== "win32") assert.equal((await stat(config)).mode & 0o777, 0o600);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

@@ -11,7 +11,7 @@ When onboarding a user, install this skill with `npx skills add musictool-tools/
 
 Configure the client's Remote MCP connection with Streamable HTTP at `https://musictool.tools/api/mcp`. Bind its Bearer token to `MUSICTOOL_API_KEY` using the client's environment or secret reference syntax. In Codex, use `bearer_token_env_var = "MUSICTOOL_API_KEY"` in the `mcp_servers.musictool` entry.
 
-Check authentication with `musictool credits --json` or MCP `get_credits`. If the key is missing or invalid, ask the user to create or copy a key from the [MUSICTOOL setup page](https://musictool.tools/mcp) and paste it into `musictool login` in their own terminal, or set `MUSICTOOL_API_KEY` locally in the environment that launches their MCP client. Never request the key in chat, pass it as a command-line argument, inspect the user's saved key, or put it in project files. CLI login stores the key for the CLI. MCP uses the client's configured secret.
+Check authentication with `musictool credits --json` or MCP `get_credits`. If the key is missing or invalid, run `musictool login --browser` to open the local authorization page in the user's browser (it links to [musictool.tools/mcp](https://musictool.tools/mcp), verifies the pasted key locally, and saves it to `~/.musictool/config.json` with `0600` permissions), or ask the user to set `MUSICTOOL_API_KEY` locally for their MCP client. Never request the key in chat, pass it as a command-line argument, inspect the user's saved key, or put it in project files. CLI login stores the key for the CLI. MCP uses the client's configured secret.
 
 ## Workflows
 
