@@ -1,0 +1,31 @@
+{
+  "name": "@musictool/cli",
+  "version": "0.1.0",
+  "description": "MUSICTOOL CLI for music generation, lyrics, and audio processing",
+  "homepage": "https://musictool.tools/mcp",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/musictool-tools/musictool-mcp.git",
+    "directory": "cli"
+  },
+  "bin": {
+    "musictool": "./musictool.mjs"
+  },
+  "files": [
+    "musictool.mjs"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test cli.test.mjs"
+  },
+  "dependencies": {
+    "music-metadata": "^12.2.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

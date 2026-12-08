@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.musictool-tools/musictool",
+  "title": "MUSICTOOL",
+  "description": "Generate songs and lyrics, separate stems, clean vocals, and download audio.",
+  "version": "0.1.0",
+  "websiteUrl": "https://musictool.tools/mcp",
+  "repository": {
+    "url": "https://github.com/musictool-tools/musictool-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://musictool.tools/api/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer followed by your MUSICTOOL API key.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
